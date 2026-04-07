@@ -36,23 +36,6 @@ const TOOLS: Anthropic.Tool[] = [
       required: ["path", "old_text", "new_text"],
     },
   },
-  {
-    name: "bash",
-    description:
-      "Run a shell command and return its output. Use this for installing dependencies, running tests, linting, etc.",
-    input_schema: {
-      type: "object" as const,
-      properties: {
-        command: { type: "string", description: "The command to run" },
-        args: {
-          type: "array",
-          items: { type: "string" },
-          description: "Arguments to pass to the command",
-        },
-      },
-      required: ["command"],
-    },
-  },
 ];
 
 interface Session {
@@ -167,7 +150,6 @@ class DemoAgent implements acp.Agent {
         toolResults.push(
           await this.handleToolCall(
             sessionId,
-            session,
             block.id,
             block.name,
             block.input as Record<string, unknown>,
@@ -181,7 +163,6 @@ class DemoAgent implements acp.Agent {
 
   private async handleToolCall(
     sessionId: string,
-    session: Session,
     toolCallId: string,
     name: string,
     input: Record<string, unknown>,
@@ -192,9 +173,7 @@ class DemoAgent implements acp.Agent {
     if (name === "edit_file") {
       return this.handleEditFile(sessionId, toolCallId, input);
     }
-    if (name === "bash") {
-      return this.handleRunCommand(sessionId, session, toolCallId, input);
-    }
+
     return {
       type: "tool_result",
       tool_use_id: toolCallId,
@@ -296,66 +275,6 @@ class DemoAgent implements acp.Agent {
     });
 
     return { type: "tool_result", tool_use_id: toolCallId, content, is_error };
-  }
-
-  private async handleRunCommand(
-    sessionId: string,
-    session: Session,
-    toolCallId: string,
-    input: Record<string, unknown>,
-  ): Promise<Anthropic.ToolResultBlockParam> {
-    const command = input.command as string;
-    const args = (input.args as string[]) ?? [];
-
-    await this.connection.sessionUpdate({
-      sessionId,
-      update: {
-        sessionUpdate: "tool_call",
-        toolCallId,
-        title: `$ ${command} ${args.join(" ")}`.trim(),
-        kind: "execute",
-        status: "in_progress",
-      },
-    });
-
-    const terminal = await this.connection.createTerminal({
-      sessionId,
-      command,
-      args,
-      cwd: session.cwd,
-    });
-
-    await this.connection.sessionUpdate({
-      sessionId,
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId,
-        content: [{ type: "terminal", terminalId: terminal.id }],
-      },
-    });
-
-    const exit = await terminal.waitForExit();
-    const { output } = await terminal.currentOutput();
-    await terminal.release();
-
-    const succeeded = exit.exitCode === 0;
-
-    await this.connection.sessionUpdate({
-      sessionId,
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId,
-        status: succeeded ? "completed" : "failed",
-      },
-    });
-
-    return {
-      type: "tool_result",
-      tool_use_id: toolCallId,
-      content:
-        output || (succeeded ? "(no output)" : `Exit code: ${exit.exitCode}`),
-      is_error: !succeeded,
-    };
   }
 
   async cancel(params: acp.CancelNotification): Promise<void> {
