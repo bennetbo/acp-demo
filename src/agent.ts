@@ -247,13 +247,17 @@ class DemoAgent implements acp.Agent {
 
     let content = "";
     let is_error = false;
+    let fileOldText: string | undefined;
+    let fileNewText: string | undefined;
 
     try {
       const result = await this.connection.readTextFile({ sessionId, path });
       if (!result.content.includes(oldText)) {
         throw new Error("old_text not found in file");
       }
+      fileOldText = result.content;
       const updated = result.content.replace(oldText, newText);
+      fileNewText = updated;
       await this.connection.writeTextFile({
         sessionId,
         path,
@@ -271,6 +275,18 @@ class DemoAgent implements acp.Agent {
         sessionUpdate: "tool_call_update",
         toolCallId,
         status: is_error ? "failed" : "completed",
+        ...(fileOldText !== undefined && fileNewText !== undefined
+          ? {
+              content: [
+                {
+                  type: "diff" as const,
+                  path,
+                  oldText: fileOldText,
+                  newText: fileNewText,
+                },
+              ],
+            }
+          : {}),
       },
     });
 
