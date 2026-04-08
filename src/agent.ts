@@ -115,7 +115,7 @@ class DemoAgent implements acp.Agent {
     while (true) {
       const stream = this.anthropic.messages.stream(
         {
-          model: "claude-sonnet-4-20250514",
+          model: "claude-opus-4-6",
           max_tokens: 8192,
           tools: TOOLS,
           system: `You are a helpful coding assistant. The user's working directory is: ${session.cwd}`,
