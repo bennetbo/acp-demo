@@ -15,25 +15,29 @@ class AcpAgent implements acp.Agent {
     this.connection = connection;
   }
 
-  initialize(params: acp.InitializeRequest): Promise<acp.InitializeResponse> {
+  async initialize(
+    params: acp.InitializeRequest,
+  ): Promise<acp.InitializeResponse> {
     throw new Error("Method not implemented.");
   }
 
-  authenticate(
+  async authenticate(
     params: acp.AuthenticateRequest,
   ): Promise<acp.AuthenticateResponse | void> {
     throw new Error("Method not implemented.");
   }
 
-  newSession(params: acp.NewSessionRequest): Promise<acp.NewSessionResponse> {
+  async newSession(
+    params: acp.NewSessionRequest,
+  ): Promise<acp.NewSessionResponse> {
     throw new Error("Method not implemented.");
   }
 
-  prompt(params: acp.PromptRequest): Promise<acp.PromptResponse> {
+  async prompt(params: acp.PromptRequest): Promise<acp.PromptResponse> {
     throw new Error("Method not implemented.");
   }
 
-  cancel(params: acp.CancelNotification): Promise<void> {
+  async cancel(params: acp.CancelNotification): Promise<void> {
     throw new Error("Method not implemented.");
   }
 }
