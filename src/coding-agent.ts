@@ -202,24 +202,61 @@ export class CodingAgent {
     const oldText = input.old_text as string;
     const newText = input.new_text as string;
 
-    try {
-      const fs = await import("fs/promises");
-      const fileContent = await fs.readFile(path, "utf-8");
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: `Edit ${path}`,
+        kind: "edit",
+        status: "in_progress",
+        locations: [{ path }],
+      },
+    });
 
-      if (!fileContent.includes(oldText)) {
+    let content;
+    let isError = false;
+    let toolCallContent: any[] = [];
+    try {
+      const result = await this.connection.readTextFile({
+        sessionId: this.sessionId,
+        path,
+      });
+      const fileOldText = result.content;
+
+      if (!fileOldText.includes(oldText)) {
         throw new Error("old_text not found in file");
       }
-      const updated = fileContent.replace(oldText, newText);
-      await fs.writeFile(path, updated);
-      return {
-        isError: false,
-        content: "File updated successfully.",
-      };
+      const fileNewText = fileOldText.replace(oldText, newText);
+      await this.connection.writeTextFile({
+        sessionId: this.sessionId,
+        path,
+        content: fileNewText,
+      });
+      toolCallContent = [
+        {
+          type: "diff",
+          path,
+          oldText: fileOldText,
+          newText: fileNewText,
+        },
+      ];
+      content = "File updated successfully.";
     } catch (err: unknown) {
-      return {
-        isError: true,
-        content: err instanceof Error ? err.message : String(err),
-      };
+      isError = true;
+      content = err instanceof Error ? err.message : String(err);
     }
+
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: isError ? "failed" : "completed",
+        content: toolCallContent,
+      },
+    });
+
+    return { isError: isError, content };
   }
 }
