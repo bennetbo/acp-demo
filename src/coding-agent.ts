@@ -1,3 +1,5 @@
+import { AgentSideConnection, SessionId } from "@agentclientprotocol/sdk";
+import { SessionNotification } from "@agentclientprotocol/sdk/dist/schema/index.js";
 import Anthropic from "@anthropic-ai/sdk";
 
 const TOOLS: Anthropic.Tool[] = [
@@ -46,7 +48,11 @@ export class CodingAgent {
   private messages: Anthropic.MessageParam[] = [];
   private abort: AbortController | null = null;
 
-  constructor(private cwd: string) {}
+  constructor(
+    private cwd: string,
+    private connection: AgentSideConnection,
+    private sessionId: SessionId,
+  ) {}
 
   async prompt(userText: string): Promise<StopReason> {
     this.abort = new AbortController();
@@ -78,6 +84,16 @@ export class CodingAgent {
         },
         { signal: this.abort!.signal },
       );
+
+      stream.on("text", (text) => {
+        this.connection.sessionUpdate({
+          sessionId: this.sessionId,
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text },
+          },
+        });
+      });
 
       const message = await stream.finalMessage();
       this.messages.push({ role: "assistant", content: message.content });
@@ -112,10 +128,10 @@ export class CodingAgent {
 
     switch (name) {
       case "read_file":
-        result = await this.handleReadFile(input);
+        result = await this.handleReadFile(toolCallId, input);
         break;
       case "edit_file":
-        result = await this.handleEditFile(input);
+        result = await this.handleEditFile(toolCallId, input);
         break;
       default:
         result = { isError: true, content: `Unknown tool: ${name}` };
@@ -130,22 +146,53 @@ export class CodingAgent {
   }
 
   private async handleReadFile(
+    toolCallId: string,
     input: Record<string, unknown>,
   ): Promise<ToolResult> {
     const path = input.path as string;
+
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: `Read ${path}`,
+        kind: "read",
+        status: "in_progress",
+        locations: [{ path }],
+      },
+    });
+
+    let isError = false;
+    let content;
     try {
       const fs = await import("fs/promises");
-      const content = await fs.readFile(path, "utf-8");
-      return { isError: false, content };
+      content = await fs.readFile(path, "utf-8");
     } catch (err: unknown) {
-      return {
-        isError: true,
-        content: err instanceof Error ? err.message : String(err),
-      };
+      isError = true;
+      content = err instanceof Error ? err.message : String(err);
     }
+
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: isError ? "failed" : "completed",
+        content: [
+          {
+            type: "content",
+            content: { type: "text", text: "```\n" + content + "\n```" },
+          },
+        ],
+      },
+    });
+
+    return { isError: isError, content };
   }
 
   private async handleEditFile(
+    toolCallId: string,
     input: Record<string, unknown>,
   ): Promise<ToolResult> {
     const path = input.path as string;
