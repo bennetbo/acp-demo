@@ -15,6 +15,23 @@ const TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: "bash",
+    description:
+      "Run a shell command and return its output. Use this for installing dependencies, running tests, linting, etc.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        command: { type: "string", description: "The command to run" },
+        args: {
+          type: "array",
+          items: { type: "string" },
+          description: "Arguments to pass to the command",
+        },
+      },
+      required: ["command"],
+    },
+  },
+  {
     name: "edit_file",
     description:
       "Edit an existing file by replacing an exact string match. Use read_file first to see the current contents.",
@@ -132,6 +149,9 @@ export class CodingAgent {
         break;
       case "edit_file":
         result = await this.handleEditFile(toolCallId, input);
+        break;
+      case "bash":
+        result = await this.handleBash(toolCallId, input);
         break;
       default:
         result = { isError: true, content: `Unknown tool: ${name}` };
@@ -258,5 +278,75 @@ export class CodingAgent {
     });
 
     return { isError: isError, content };
+  }
+
+  private async handleBash(
+    toolCallId: string,
+    input: Record<string, unknown>,
+  ): Promise<ToolResult> {
+    const command = input.command as string;
+    const args = (input.args as string[] | undefined) ?? [];
+
+    const terminal = await this.connection.createTerminal({
+      sessionId: this.sessionId,
+      command,
+      args,
+      cwd: this.cwd,
+    });
+
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: `$ ${command}${args.length ? " " + args.join(" ") : ""}`,
+        kind: "execute",
+        status: "in_progress",
+        content: [
+          {
+            type: "terminal",
+            terminalId: terminal.id,
+          },
+        ],
+      },
+    });
+
+    let isError = false;
+    let content: string;
+
+    try {
+      const exit = await terminal.waitForExit();
+      const { output } = await terminal.currentOutput();
+
+      if (
+        exit.exitCode !== undefined &&
+        exit.exitCode !== null &&
+        exit.exitCode !== 0
+      ) {
+        isError = true;
+        content = `Command exited with code ${exit.exitCode}\n${output}`;
+      } else if (exit.signal) {
+        isError = true;
+        content = `Command terminated by signal ${exit.signal}\n${output}`;
+      } else {
+        content = output;
+      }
+    } catch (err: unknown) {
+      isError = true;
+      content = err instanceof Error ? err.message : String(err);
+    } finally {
+      await terminal.release();
+    }
+
+    await this.connection.sessionUpdate({
+      sessionId: this.sessionId,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: isError ? "failed" : "completed",
+      },
+    });
+
+    return { isError, content };
   }
 }
