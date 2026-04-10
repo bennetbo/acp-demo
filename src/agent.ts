@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import * as acp from "@agentclientprotocol/sdk";
+import { ToolCallContent } from "@agentclientprotocol/sdk";
 import Anthropic from "@anthropic-ai/sdk";
 import { Readable, Writable } from "node:stream";
 
@@ -189,17 +190,13 @@ class DemoAgent implements acp.Agent {
   ): Promise<Anthropic.ToolResultBlockParam> {
     const path = input.path as string;
 
-    await this.connection.sessionUpdate({
+    await this.sendToolCall(
       sessionId,
-      update: {
-        sessionUpdate: "tool_call",
-        toolCallId,
-        title: `Read ${path}`,
-        kind: "read",
-        status: "in_progress",
-        locations: [{ path }],
-      },
-    });
+      toolCallId,
+      `Read ${path}`,
+      "read",
+      path,
+    );
 
     let content = "";
     let is_error = false;
@@ -212,20 +209,12 @@ class DemoAgent implements acp.Agent {
       is_error = true;
     }
 
-    await this.connection.sessionUpdate({
-      sessionId,
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId,
-        status: is_error ? "failed" : "completed",
-        content: [
-          {
-            type: "content",
-            content: { type: "text", text: "```\n" + content + "\n```" },
-          },
-        ],
+    await this.sendToolCallUpdate(sessionId, toolCallId, is_error, [
+      {
+        type: "content",
+        content: { type: "text", text: "```\n" + content + "\n```" },
       },
-    });
+    ]);
 
     return { type: "tool_result", tool_use_id: toolCallId, content, is_error };
   }
@@ -239,17 +228,13 @@ class DemoAgent implements acp.Agent {
     const oldText = input.old_text as string;
     const newText = input.new_text as string;
 
-    await this.connection.sessionUpdate({
+    await this.sendToolCall(
       sessionId,
-      update: {
-        sessionUpdate: "tool_call",
-        toolCallId,
-        title: `Edit ${path}`,
-        kind: "edit",
-        status: "in_progress",
-        locations: [{ path }],
-      },
-    });
+      toolCallId,
+      `Edit ${path}`,
+      "edit",
+      path,
+    );
 
     let content = "";
     let is_error = false;
@@ -275,32 +260,62 @@ class DemoAgent implements acp.Agent {
       is_error = true;
     }
 
-    await this.connection.sessionUpdate({
-      sessionId,
-      update: {
-        sessionUpdate: "tool_call_update",
-        toolCallId,
-        status: is_error ? "failed" : "completed",
-        ...(fileOldText !== undefined && fileNewText !== undefined
-          ? {
-              content: [
-                {
-                  type: "diff",
-                  path,
-                  oldText: fileOldText,
-                  newText: fileNewText,
-                },
-              ],
-            }
-          : {}),
-      },
-    });
+    const toolContent: ToolCallContent[] =
+      fileOldText !== undefined && fileNewText !== undefined
+        ? [
+            {
+              type: "diff",
+              path,
+              oldText: fileOldText,
+              newText: fileNewText,
+            },
+          ]
+        : [];
+
+    await this.sendToolCallUpdate(sessionId, toolCallId, is_error, toolContent);
 
     return { type: "tool_result", tool_use_id: toolCallId, content, is_error };
   }
 
   async cancel(params: acp.CancelNotification): Promise<void> {
     this.sessions.get(params.sessionId)?.abort?.abort();
+  }
+
+  private async sendToolCall(
+    sessionId: string,
+    toolCallId: string,
+    title: string,
+    kind: string,
+    path: string,
+  ) {
+    await this.connection.sessionUpdate({
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind,
+        status: "in_progress",
+        locations: [{ path }],
+      },
+    });
+  }
+
+  private async sendToolCallUpdate(
+    sessionId: string,
+    toolCallId: string,
+    is_error: boolean,
+    content: ToolCallContent[],
+  ) {
+    await this.connection.sessionUpdate({
+      sessionId,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: is_error ? "failed" : "completed",
+        content,
+      },
+    });
   }
 }
 
