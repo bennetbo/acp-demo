@@ -166,8 +166,11 @@ export class CodingAgent {
     let isError = false;
     let content;
     try {
-      const fs = await import("fs/promises");
-      content = await fs.readFile(path, "utf-8");
+      const result = await this.connection.readTextFile({
+        sessionId: this.sessionId,
+        path,
+      });
+      content = result.content;
     } catch (err: unknown) {
       isError = true;
       content = err instanceof Error ? err.message : String(err);
