@@ -218,6 +218,12 @@ class DemoAgent implements acp.Agent {
         sessionUpdate: "tool_call_update",
         toolCallId,
         status: is_error ? "failed" : "completed",
+        content: [
+          {
+            type: "content",
+            content: { type: "text", text: "```\n" + content + "\n```" },
+          },
+        ],
       },
     });
 
@@ -279,7 +285,7 @@ class DemoAgent implements acp.Agent {
           ? {
               content: [
                 {
-                  type: "diff" as const,
+                  type: "diff",
                   path,
                   oldText: fileOldText,
                   newText: fileNewText,
